@@ -1,13 +1,17 @@
 # LeanMem
 
-[开发路线图](ROADMAP.md) · [任务认领与进度](https://github.com/goldbach-proofs-resources/leanmem/issues/21) · [Milestones](https://github.com/goldbach-proofs-resources/leanmem/milestones)
+[线上内存治理路线图](ROADMAP.md) · [任务认领与进度](https://github.com/goldbach-proofs-resources/leanmem/issues/21) · [CI 工程任务](docs/CI-TASKS.md)
+
+Start with [#19](https://github.com/goldbach-proofs-resources/leanmem/issues/19) to preserve expiring cases in authorized private storage.
+The production work covers single-declaration failures, shared host budgets and Leck replay.
+Keep raw submissions, access URLs and logs outside this repository.
 
 LeanMem is an experimental tool for measuring peak memory during Lean 4 proof compilation.
 It compares one `decide +kernel` check against a tree of independently checked
 subranges with the same final statement. The Lean proof of `check_add` in
 [`Range.lean`](Range.lean) justifies combining adjacent ranges.
 
-## Quick start
+## Optional synthetic benchmark
 
 Use Python 3.9+ and Lean 4.36.0 on PATH. Run from the repository root.
 

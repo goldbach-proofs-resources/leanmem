@@ -1,90 +1,82 @@
-# LeanMem 开发路线图
+# LeanMem · 线上内存治理路线图
 
-[总任务与进度](https://github.com/goldbach-proofs-resources/leanmem/issues/21) · [全部里程碑](https://github.com/goldbach-proofs-resources/leanmem/milestones) · [入门任务](https://github.com/goldbach-proofs-resources/leanmem/issues?q=is%3Aissue%20is%3Aopen%20label%3A%22good%20first%20issue%22)
+[进度与认领](https://github.com/goldbach-proofs-resources/leanmem/issues/21) · [里程碑](https://github.com/goldbach-proofs-resources/leanmem/milestones) · [CI 实现清单](docs/CI-TASKS.md)
 
-首版要回答一个问题。在相同的 Lean 4.36 工具链、输入和验证要求下，哪些证明可以通过分块或提供见证降低编译峰值，代价是多少？
+**先保全样本，再减少重复失败，同时调查单声明峰值。** 首次派工从 [#19](https://github.com/goldbach-proofs-resources/leanmem/issues/19) 开始。样本有过期窗口，逐对象核实剩余时间。保全第一份 Quote2 后即可复现，不必等所有样本齐备。
 
-[初始实现](https://github.com/goldbach-proofs-resources/leanmem/tree/22eabe3) 在新 Lean 进程中比较 `Whole` 和 `Split`。它检查一个有限布尔谓词。单次 Windows 测量只能用来验证工具可运行，实际收益需由配对实验确定。首个例子中，`Whole` 没有公理依赖，`Split` 使用了 `propext`。请先确认目标和公理策略，再解释性能差异。
+## 现在就能并行的工作
 
-## 从哪里开始
+| 负责人方向 | 首次交付 |
+| --- | --- |
+| 样本保全与复现 · [#19](https://github.com/goldbach-proofs-resources/leanmem/issues/19) | 仅在获准的 XUPT 私有环境留存，逐项回填到期、保全、可读性和复现状态。缺件立即报告。 |
+| Lean 诊断 · [#10](https://github.com/goldbach-proofs-resources/leanmem/issues/10) [#16](https://github.com/goldbach-proofs-resources/leanmem/issues/16) | Quote2 同输入 1j/1t 对照，分离 imports、MetaM、内核与分配器开销。先测默认，再单独改变异步和分配器选项。 |
+| Worker 遥测 · [#8](https://github.com/goldbach-proofs-resources/leanmem/issues/8) [#11](https://github.com/goldbach-proofs-resources/leanmem/issues/11) | 扩充已有 sandbox 采样，复用 metrics API，按失败阶段、尝试次数和唯一任务三种口径回算。 |
+| 调度和运维 · [#17](https://github.com/goldbach-proofs-resources/leanmem/issues/17) [#18](https://github.com/goldbach-proofs-resources/leanmem/issues/18) | 在 [goldbach-ci](https://github.com/Goldbach-Proofs/goldbach-ci) 端接入 [单跑超限冷却与早停](docs/CI-TASKS.md#ci-2) 与 [主机准入与取消范围](docs/CI-TASKS.md#ci-1)。先验证暂停补位和恢复，再独立评估 [冻结、回收与恢复](docs/CI-TASKS.md#ci-3)。 |
 
-| 如果你擅长 | 先认领 | 后续协作 |
+### 为什么改顺序
+
+按 2026-12-18 值班摘要，最近 1,000 条 rejected 里有 16 条标为 OOM，涉及 5 个 task_id，其中 11 条来自同一任务，14 条来自至多 12 个文件的 standard 提交。这里的分母是拒绝记录，且 OOM 标签可能包含主动抖动中止。上述数字等待结构化记录复核。旧表中的模块数分桶仅用于历史对照，不作为当前分流规则。
+
+单个 Worker 的限额之和不能代表物理占用。调度以主机父组当前用量和在途增长预留为依据，区分进程 RSS、组内 RAM 与逻辑交换量。不要把总峰值解释为纯 RAM，也不要把回放超时直接归因为内存。
+
+## 六类现场与交付
+
+| 现场线索 | 首先要区分的原因 | 交付 |
 | --- | --- | --- |
-| Python 测试 | [#1 区间覆盖](https://github.com/goldbach-proofs-resources/leanmem/issues/1) | 和 #13 共用边界样例 |
-| Lean 元编程 | [#2 命题与公理审计](https://github.com/goldbach-proofs-resources/leanmem/issues/2) | 为 #5、#14、#15 提供检查入口 |
-| Python 运行器 | [#3 分轮报告](https://github.com/goldbach-proofs-resources/leanmem/issues/3) | 先贴最小 JSON 示例，让 #4、#8、#9、#11 并行开发 |
-| 性能测量 | [#7 导入开销](https://github.com/goldbach-proofs-resources/leanmem/issues/7) | 给 #10 提供对照输入 |
-| Lean 定理证明 | [#12 区间语义](https://github.com/goldbach-proofs-resources/leanmem/issues/12) | 给 #14 和 #15 提供合并依据 |
+| TwinPrimes · Quote2 高峰和 Quote1/5 失败 | 同一任务的不同提交，先比较原输入摘要、1j/1t 与声明边界，再查 MetaM 和内核 | [#19](https://github.com/goldbach-proofs-resources/leanmem/issues/19) [#10](https://github.com/goldbach-proofs-resources/leanmem/issues/10) [#16](https://github.com/goldbach-proofs-resources/leanmem/issues/16) |
+| gn38 · 短文件超限 | RSS 早停是否来得及，心跳、展开与换页哪个先失控 | [#4](https://github.com/goldbach-proofs-resources/leanmem/issues/4) [单跑超限冷却与早停](docs/CI-TASKS.md#ci-2) |
+| D000 · 多次降档后仍失败 | 把并发竞争损失与单跑仍然超限分开计量 | [#17](https://github.com/goldbach-proofs-resources/leanmem/issues/17) [主机准入与取消范围](docs/CI-TASKS.md#ci-1) |
+| ZwsAll · Proof009/063 | 区分换页停顿、编译超时和取消；对照跨阶段争用与历史峰值遗失 | [#8](https://github.com/goldbach-proofs-resources/leanmem/issues/8) [#18](https://github.com/goldbach-proofs-resources/leanmem/issues/18) [冻结、回收与恢复](docs/CI-TASKS.md#ci-3) |
+| OEIS A234360 · 单文件抖动中止 | 查最重声明，交付作者可复现的局部改写与自检方法 | [#10](https://github.com/goldbach-proofs-resources/leanmem/issues/10) [#14](https://github.com/goldbach-proofs-resources/leanmem/issues/14) |
+| Landau · 回放升峰，P1045 · 回放超时 | 分开统计编译、正式与影子回放，核查 P1045 是否有内存压力证据 | [#11](https://github.com/goldbach-proofs-resources/leanmem/issues/11) [#18](https://github.com/goldbach-proofs-resources/leanmem/issues/18) |
 
-在子任务下留言认领，说明准备修改的文件。需要改同一段代码时，先约定接口。PR 用 `Closes #编号` 关联任务，并附命令、工具链版本和可以分享的测试输出。任务状态以 GitHub Issues 为准。
+## 分工与依赖
 
-## 依赖与交付顺序
+里程碑按交付类型划分，可以并行。前置只约束结项。P0 为紧急任务，P1 为诊断及试点交付，P2 为独立维护。请在子任务留言认领，注明修改仓库。跨仓 PR 附完整 Issue 链接。
 
-每个里程碑代表一个可检验的结果。无前置任务的条目可以跨阶段启动。P0 优先保证结论可信，P1 交付核心试验，P2 根据数据决定是否继续。S、M、L 表示相对工作量。
+### [M1 · 保全样本与复现故障](https://github.com/goldbach-proofs-resources/leanmem/milestone/1)
 
-### [M1 · 可信的编译基线](https://github.com/goldbach-proofs-resources/leanmem/milestone/1)
+先保全获准留存的故障现场，按任务、阶段和资源证据复现。优先排查单文件峰值，并独立观察回放。
 
-在同一 Lean 版本上复现实验，核对命题与公理，保留每轮峰值、日志和失败样本。
+- P0 [#19](https://github.com/goldbach-proofs-resources/leanmem/issues/19) 优先保全临期样本，在 XUPT 私有环境复现六类线上故障
+- P0 [#10](https://github.com/goldbach-proofs-resources/leanmem/issues/10) 定位 Quote2、gn38 与 D000 的声明级峰值，实测异步与分配器参数
+- P0 [#8](https://github.com/goldbach-proofs-resources/leanmem/issues/8) 在 goldbach-ci 现有 sandbox 采样中补足驻留与换页证据
+- P0 [#11](https://github.com/goldbach-proofs-resources/leanmem/issues/11) 直接读取 metrics API，分开编译、Leck 回放与异常终止
 
-| 任务 | 优先级 | 方向与规模 | 依赖 |
-| --- | --- | --- | --- |
-| [#1 固定分块生成器的区间覆盖和边界行为](https://github.com/goldbach-proofs-resources/leanmem/issues/1) | P0 | Python · S | 可认领 |
-| [#2 用 Lean 验证最终命题并审计公理差异](https://github.com/goldbach-proofs-resources/leanmem/issues/2) | P0 | Lean · M | 可认领 |
-| [#3 给每轮编译独立保存产物和结构化报告](https://github.com/goldbach-proofs-resources/leanmem/issues/3) | P0 | Python · M | 可认领 |
-| [#4 为超时、编译失败和内存不足保留诊断记录](https://github.com/goldbach-proofs-resources/leanmem/issues/4) | P0 | Python / 系统 · M | [#3](https://github.com/goldbach-proofs-resources/leanmem/issues/3) |
-| [#5 建立 Lean 4.36 的跨平台冒烟测试](https://github.com/goldbach-proofs-resources/leanmem/issues/5) | P0 | CI / Lean · S | [#1](https://github.com/goldbach-proofs-resources/leanmem/issues/1)、[#2](https://github.com/goldbach-proofs-resources/leanmem/issues/2) |
-| [#6 建立可公开复现的基准集与配对统计](https://github.com/goldbach-proofs-resources/leanmem/issues/6) | P1 | 性能分析 · M | [#2](https://github.com/goldbach-proofs-resources/leanmem/issues/2)、[#3](https://github.com/goldbach-proofs-resources/leanmem/issues/3)、[#4](https://github.com/goldbach-proofs-resources/leanmem/issues/4) |
+### [M2 · 限制重复损失与宿主机争用](https://github.com/goldbach-proofs-resources/leanmem/milestone/2)
 
-### [M2 · 找出内存峰值来源](https://github.com/goldbach-proofs-resources/leanmem/milestone/2)
+在 goldbach-ci 落地跨档位预算、回放准入和重复超限处置。在小范围运行中验证收益和回退。
 
-区分导入、单个声明、整个进程与并发任务的内存成本，产出可复现的诊断报告。
+- P0 [#17](https://github.com/goldbach-proofs-resources/leanmem/issues/17) 在真实并发轨迹上验证跨档位的主机预算与公平性
+- P0 [#18](https://github.com/goldbach-proofs-resources/leanmem/issues/18) 让宿主机预算真正控制启动，覆盖正式与影子 Leck 回放
+- P1 [#4](https://github.com/goldbach-proofs-resources/leanmem/issues/4) 区分单跑 OOM、压力中止、Lean 主动退出与超时
+- P1 [#3](https://github.com/goldbach-proofs-resources/leanmem/issues/3) 在重放实验中保留每轮编译与回放的独立证据
+- P1 [#20](https://github.com/goldbach-proofs-resources/leanmem/issues/20) 完成受控灰度、回退演练和上线决策（依赖 [#18](https://github.com/goldbach-proofs-resources/leanmem/issues/18)）
 
-| 任务 | 优先级 | 方向与规模 | 依赖 |
-| --- | --- | --- | --- |
-| [#7 测量相同导入下的空文件内存基线](https://github.com/goldbach-proofs-resources/leanmem/issues/7) | P1 | Python · S | 可认领 |
-| [#8 采集 Linux cgroup v2 内存、交换和压力数据](https://github.com/goldbach-proofs-resources/leanmem/issues/8) | P0 | Linux · M | [#3](https://github.com/goldbach-proofs-resources/leanmem/issues/3) |
-| [#9 校准 Windows、Linux 和 macOS 的峰值统计](https://github.com/goldbach-proofs-resources/leanmem/issues/9) | P1 | 系统 / Python · M | [#3](https://github.com/goldbach-proofs-resources/leanmem/issues/3) |
-| [#10 定位使内存跃升的 Lean 声明](https://github.com/goldbach-proofs-resources/leanmem/issues/10) | P1 | Lean / 性能分析 · L | [#3](https://github.com/goldbach-proofs-resources/leanmem/issues/3)、[#7](https://github.com/goldbach-proofs-resources/leanmem/issues/7) |
-| [#11 把 CI 编译日志与回放记录分开统计](https://github.com/goldbach-proofs-resources/leanmem/issues/11) | P1 | 数据分析 · M | [#3](https://github.com/goldbach-proofs-resources/leanmem/issues/3) |
+### [M3 · 降低单声明峰值与作者自检](https://github.com/goldbach-proofs-resources/leanmem/milestone/3)
 
-### [M3 · 降低单个证明的编译峰值](https://github.com/goldbach-proofs-resources/leanmem/milestone/3)
+定位 MetaM 与内核的驻留成本，为提交者提供本地限额复现、分段和续接证明模板。
 
-比较不同分块、独立模块和证书检查策略，记录适用范围及时间代价。
+- P1 [#16](https://github.com/goldbach-proofs-resources/leanmem/issues/16) 解剖 Quote2 的 MetaM、内核检查与分配器驻留
+- P1 [#14](https://github.com/goldbach-proofs-resources/leanmem/issues/14) 给提交者提供分段、续接证明模板和本地限额复现脚本
+- P1 [#2](https://github.com/goldbach-proofs-resources/leanmem/issues/2) 对齐 goldbach-ci 的目标、公理与禁用项检查
+- P1 [#7](https://github.com/goldbach-proofs-resources/leanmem/issues/7) 用相同 imports 给真实重声明建立空主体基线
 
-| 任务 | 优先级 | 方向与规模 | 依赖 |
-| --- | --- | --- | --- |
-| [#12 证明 check 对应半开区间上的逐点检查](https://github.com/goldbach-proofs-resources/leanmem/issues/12) | P1 | Lean · S | 可认领 |
-| [#13 扫描分块大小并报告内存与时间的取舍](https://github.com/goldbach-proofs-resources/leanmem/issues/13) | P1 | Python / 实验 · M | [#1](https://github.com/goldbach-proofs-resources/leanmem/issues/1)、[#6](https://github.com/goldbach-proofs-resources/leanmem/issues/6) |
-| [#14 将独立证明块编译成模块并验证汇总定理](https://github.com/goldbach-proofs-resources/leanmem/issues/14) | P1 | Lean / 构建 · L | [#2](https://github.com/goldbach-proofs-resources/leanmem/issues/2)、[#4](https://github.com/goldbach-proofs-resources/leanmem/issues/4)、[#12](https://github.com/goldbach-proofs-resources/leanmem/issues/12) |
-| [#15 用外部候选数对替代内核中的重复搜索](https://github.com/goldbach-proofs-resources/leanmem/issues/15) | P1 | 数论 / Lean · L | [#2](https://github.com/goldbach-proofs-resources/leanmem/issues/2)、[#12](https://github.com/goldbach-proofs-resources/leanmem/issues/12) |
-| [#16 调查单次内核归约的缓存驻留成本](https://github.com/goldbach-proofs-resources/leanmem/issues/16) | P2 | Lean C++ / 性能分析 · L | [#6](https://github.com/goldbach-proofs-resources/leanmem/issues/6)、[#10](https://github.com/goldbach-proofs-resources/leanmem/issues/10) |
+### [M4 · 可选实验与跨平台维护](https://github.com/goldbach-proofs-resources/leanmem/milestone/4)
 
-### [M4 · 在 CI 中验证收益](https://github.com/goldbach-proofs-resources/leanmem/milestone/4)
+保留合成样例、统计与平台适配。它们独立开展，不阻塞真实样本诊断或受控试点。
 
-离线模拟调度，在隔离环境中对照复测，形成带回退条件的试用结论。
+- P2 [#1](https://github.com/goldbach-proofs-resources/leanmem/issues/1) 固定分块生成器的区间覆盖和边界行为
+- P2 [#5](https://github.com/goldbach-proofs-resources/leanmem/issues/5) 建立 Lean 4.36 的跨平台冒烟测试（依赖 [#1](https://github.com/goldbach-proofs-resources/leanmem/issues/1)、[#2](https://github.com/goldbach-proofs-resources/leanmem/issues/2)）
+- P2 [#6](https://github.com/goldbach-proofs-resources/leanmem/issues/6) 建立可公开复现的基准集与配对统计（依赖 [#2](https://github.com/goldbach-proofs-resources/leanmem/issues/2)、[#3](https://github.com/goldbach-proofs-resources/leanmem/issues/3)、[#4](https://github.com/goldbach-proofs-resources/leanmem/issues/4)）
+- P2 [#9](https://github.com/goldbach-proofs-resources/leanmem/issues/9) 校准 Windows、Linux 和 macOS 的峰值统计（依赖 [#3](https://github.com/goldbach-proofs-resources/leanmem/issues/3)）
+- P2 [#12](https://github.com/goldbach-proofs-resources/leanmem/issues/12) 证明 check 对应半开区间上的逐点检查
+- P2 [#13](https://github.com/goldbach-proofs-resources/leanmem/issues/13) 扫描分块大小并报告内存与时间的取舍（依赖 [#1](https://github.com/goldbach-proofs-resources/leanmem/issues/1)、[#6](https://github.com/goldbach-proofs-resources/leanmem/issues/6)）
+- P2 [#15](https://github.com/goldbach-proofs-resources/leanmem/issues/15) 用外部候选数对替代内核中的重复搜索（依赖 [#2](https://github.com/goldbach-proofs-resources/leanmem/issues/2)、[#12](https://github.com/goldbach-proofs-resources/leanmem/issues/12)）
 
-| 任务 | 优先级 | 方向与规模 | 依赖 |
-| --- | --- | --- | --- |
-| [#17 用历史任务轨迹离线模拟内存预算调度](https://github.com/goldbach-proofs-resources/leanmem/issues/17) | P1 | 调度 / Python · L | [#8](https://github.com/goldbach-proofs-resources/leanmem/issues/8)、[#11](https://github.com/goldbach-proofs-resources/leanmem/issues/11) |
-| [#18 生成 Worker 只读调度建议并支持关闭](https://github.com/goldbach-proofs-resources/leanmem/issues/18) | P1 | Linux / CI · M | [#8](https://github.com/goldbach-proofs-resources/leanmem/issues/8)、[#17](https://github.com/goldbach-proofs-resources/leanmem/issues/17) |
-| [#19 在隔离环境对比真实重型证明与合成样本](https://github.com/goldbach-proofs-resources/leanmem/issues/19) | P1 | 性能分析 / Lean · L | [#6](https://github.com/goldbach-proofs-resources/leanmem/issues/6)、[#8](https://github.com/goldbach-proofs-resources/leanmem/issues/8)、[#13](https://github.com/goldbach-proofs-resources/leanmem/issues/13)、[#14](https://github.com/goldbach-proofs-resources/leanmem/issues/14)、[#15](https://github.com/goldbach-proofs-resources/leanmem/issues/15) |
-| [#20 整理首版试用说明、停止条件与回退流程](https://github.com/goldbach-proofs-resources/leanmem/issues/20) | P1 | 维护 / 发布 · M | [#5](https://github.com/goldbach-proofs-resources/leanmem/issues/5)、[#18](https://github.com/goldbach-proofs-resources/leanmem/issues/18)、[#19](https://github.com/goldbach-proofs-resources/leanmem/issues/19) |
+## 怎样判断有用
 
-## 第一次复现
-
-在仓库根目录准备 Python 3.9+ 与 `lean-toolchain` 指定的 Lean。为每次实验指定一个新的空输出目录。
-
-```sh
-lean --version
-python leanmem.py --start 7 --count 17 --chunk 4 --runs 1 --out out/smoke-17
-python leanmem.py --count 64 --chunk 8 --runs 5 --out out/baseline-64
-```
-
-查看两份生成的 Lean 源码、日志末尾的公理清单及 `report.json`。初版的同名日志会逐轮覆盖，保留每轮原始文件由 #3 解决。
-
-## 什么结果值得进入试用
-
-1. **正确性。** 对同一输入先核对目标、公理和回放。遇到审计失败就停止该变体的试用，保留反例。
-2. **资源。** 分开报告单个 Lean 进程峰值与 Worker 同时刻用量。单列交换量、编译耗时、重试和失败。比较相同输入下的配对变化，保留变慢或内存上升的样本。
-3. **适用范围。** 在隔离环境验证真实样本前，所有结论只覆盖所测样例。没有授权的数据留在原环境，仓库仅接收可分享的输入和摘要。
-4. **回退。** 保留原始整段编译路径。#16 的内核观测属于可选研究，#18 的调度建议只读。首版交付到试用决策和回退演练，生产部署单独评审。
+- 事先固定观察窗、任务组合、硬限额、超时和正常任务对照。按 task_id 与输入摘要报告首次、重复和被拦截次数，区分成功恢复、转派、冷却与最终失败。
+- 同时比较单跑超限、重复占用时长、父组压力停顿、换页、退避重算、Leck 超时、最长等待、P95 排队、每小时成功数和误拒。把失败改成超时或排队不计为改善。
+- 合格试点要有实际拦截、恢复与回退记录。目标、公理策略或回放结论变化时立即停止。明确解冻、释放预留和恢复参数的责任人。授权前不动生产环境。
+- CI 保持原始提交。作者可自行使用 [#14](https://github.com/goldbach-proofs-resources/leanmem/issues/14) 的拆分模板。仓库里的 `exampleAt` 是合成回归用例，其结果只覆盖所测样本。
