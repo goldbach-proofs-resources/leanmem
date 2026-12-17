@@ -1,5 +1,7 @@
 # LeanMem
 
+[开发路线图](ROADMAP.md) · [任务认领与进度](https://github.com/goldbach-proofs-resources/leanmem/issues/21) · [Milestones](https://github.com/goldbach-proofs-resources/leanmem/milestones)
+
 LeanMem is an experimental tool for measuring peak memory during Lean 4 proof compilation.
 It compares one `decide +kernel` check against a tree of independently checked
 subranges with the same final statement. The Lean proof of `check_add` in
