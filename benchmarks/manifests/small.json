@@ -1,0 +1,32 @@
+{
+  "schema_version": "2.0.0",
+  "tier": "small",
+  "description": "Fast public synthetic benchmark suite (Init-only). Do not extrapolate to production proofs.",
+  "toolchain": "leanprover/lean4:v4.36.0",
+  "threads": 1,
+  "cache_policy": "fresh_process_isolated_olean",
+  "min_runs": 5,
+  "warmup_runs": 1,
+  "cases": [
+    {
+      "id": "import_only_init",
+      "category": "import_only",
+      "kind": "import_only",
+      "file": "benchmarks/imports/empty_init.lean"
+    },
+    {
+      "id": "compute_range_small",
+      "category": "compute_heavy",
+      "kind": "compute_range",
+      "start": 7,
+      "count": 17,
+      "chunk": 4
+    },
+    {
+      "id": "multi_decl_small",
+      "category": "multi_decl",
+      "kind": "multi_decl",
+      "decl_count": 16
+    }
+  ]
+}

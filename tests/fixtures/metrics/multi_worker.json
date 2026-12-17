@@ -1,0 +1,73 @@
+{
+  "pages": [
+    {
+      "items": [
+        {
+          "job_id": "job-syn-501",
+          "task_id": "task-zeta",
+          "input_digest": "sha256:1111000000000000000000000000000000000000000000000000000000000501",
+          "tier": "standard",
+          "host": "worker-a",
+          "status": "rejected",
+          "failure_phase": "compile",
+          "created_at": "2026-01-15T12:00:00Z",
+          "peak_ram_mb": 16000.0,
+          "memory_events_local": {"oom": 1, "oom_kill": 1, "oom_group_kill": 0}
+        },
+        {
+          "job_id": "job-syn-502",
+          "task_id": "task-eta",
+          "input_digest": "sha256:2222000000000000000000000000000000000000000000000000000000000502",
+          "tier": "standard",
+          "host": "worker-a",
+          "status": "rejected",
+          "failure_phase": "compile",
+          "created_at": "2026-01-15T12:01:00Z",
+          "thrash_abort": true,
+          "oom_killed": true,
+          "peak_ram_mb": 12000.0,
+          "peak_swap_mb": 8192.0,
+          "memory_pressure_full_delta_us": 9000000
+        },
+        {
+          "job_id": "job-syn-503",
+          "task_id": "task-theta",
+          "input_digest": "sha256:3333000000000000000000000000000000000000000000000000000000000503",
+          "tier": "large",
+          "host": "worker-b",
+          "status": "rejected",
+          "failure_phase": "compile",
+          "created_at": "2026-01-15T12:02:00Z",
+          "lean_mem_limit": true,
+          "peak_ram_mb": 24000.0
+        }
+      ]
+    },
+    {
+      "items": [
+        {
+          "job_id": "job-syn-504",
+          "task_id": "task-iota",
+          "input_digest": "sha256:4444000000000000000000000000000000000000000000000000000000000504",
+          "tier": "large",
+          "host": "worker-b",
+          "status": "rejected",
+          "failure_phase": "compile",
+          "termination_reason": "compile_timeout",
+          "created_at": "2026-01-15T12:03:00Z",
+          "compile_seconds": 900.0
+        },
+        {
+          "job_id": "job-syn-505",
+          "task_id": "task-kappa",
+          "input_digest": "sha256:5555000000000000000000000000000000000000000000000000000000000505",
+          "tier": "standard",
+          "host": "worker-b",
+          "status": "cancelled",
+          "cancelled": true,
+          "created_at": "2026-01-15T12:04:00Z"
+        }
+      ]
+    }
+  ]
+}

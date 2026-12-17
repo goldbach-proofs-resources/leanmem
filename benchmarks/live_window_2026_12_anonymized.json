@@ -1,0 +1,160 @@
+{
+  "schema_version": "2.0.0",
+  "window": {
+    "since": null,
+    "until": null,
+    "observed_min": "2026-12-08T02:04:43Z",
+    "observed_max": "2026-12-17T16:40:36Z",
+    "excluded_outside_window": 0
+  },
+  "denominator": {
+    "kind": "all_attempts",
+    "count": 1732
+  },
+  "deduplication": {
+    "raw_records": 1732,
+    "duplicates_dropped": 0,
+    "missing_job_id": 0,
+    "unique_records": 1732
+  },
+  "totals": {
+    "attempts": 1732,
+    "unique_task_ids": 683,
+    "unique_input_digests": 1,
+    "failed_attempts": 1332,
+    "failed_unique_task_ids": 376,
+    "first_failures": 376,
+    "repeat_failures": 956,
+    "first_failures_by_input": 376,
+    "repeat_failures_by_input": 956,
+    "needs_verification": 111
+  },
+  "by_category": {
+    "ok": 400,
+    "kernel_oom": 0,
+    "zram_thrash_abort": 0,
+    "lean_mem_exception": 0,
+    "compile_timeout": 29,
+    "replay_timeout": 9,
+    "cancelled": 200,
+    "compile_error": 924,
+    "replay_failed": 59,
+    "unverified_oom_flag": 16,
+    "unknown": 95
+  },
+  "by_tier": {
+    "standard": 1027,
+    "grh": 663,
+    "statement": 42
+  },
+  "by_host": {
+    "worker-001": 157,
+    "worker-002": 1,
+    "worker-003": 1,
+    "worker-004": 115,
+    "worker-005": 138,
+    "worker-006": 120,
+    "worker-007": 48,
+    "worker-008": 20,
+    "worker-009": 5,
+    "worker-010": 4,
+    "worker-011": 1,
+    "worker-012": 1,
+    "worker-013": 2,
+    "worker-014": 1,
+    "worker-015": 1,
+    "worker-016": 1,
+    "worker-017": 1,
+    "worker-018": 1,
+    "worker-019": 2,
+    "worker-020": 1,
+    "worker-021": 1,
+    "worker-022": 1,
+    "worker-023": 1,
+    "worker-024": 1,
+    "worker-025": 1,
+    "worker-026": 1,
+    "worker-027": 1,
+    "worker-028": 1,
+    "worker-029": 1,
+    "worker-030": 1,
+    "worker-031": 1,
+    "worker-032": 1,
+    "worker-033": 121,
+    "worker-034": 119,
+    "worker-035": 111,
+    "worker-036": 105,
+    "worker-037": 23,
+    "worker-038": 19,
+    "unknown_host": 90,
+    "worker-040": 32,
+    "worker-041": 37,
+    "worker-042": 41,
+    "worker-043": 33,
+    "worker-044": 50,
+    "worker-045": 37,
+    "worker-046": 50,
+    "worker-047": 56,
+    "worker-048": 38,
+    "worker-049": 49,
+    "worker-050": 43,
+    "worker-051": 45
+  },
+  "by_input_digest": {
+    "missing_digest": 1732
+  },
+  "by_failure_phase": {
+    "<missing>": 1332
+  },
+  "by_status": {
+    "error": 132,
+    "cancelled": 200,
+    "rejected": 1000,
+    "accepted": 400
+  },
+  "phase_peaks": {
+    "both_present": 0,
+    "compile_low_replay_high": 0,
+    "missing_phase_peak": 1732,
+    "replay_timeout_without_mem_evidence": 9
+  },
+  "backoff": {
+    "compile_backoff_records": 0,
+    "compile_backoff_steps_sum": 0,
+    "replay_backoff_records": 0,
+    "replay_backoff_steps_sum": 0
+  },
+  "telemetry_v8_coverage": {
+    "records_with_any_v8_field": 0,
+    "missing_telemetry_counts": {
+      "compile_peak_ram_mb": 1732,
+      "replay_peak_ram_mb": 1732,
+      "memory_stat.anon_bytes": 1732,
+      "memory_stat.file_bytes": 1732,
+      "memory_events_local.oom_kill": 1732,
+      "memory_pressure_full_delta_us": 1732
+    }
+  },
+  "unknown_fields_seen": {
+    "task_points": 1732,
+    "kind": 1732,
+    "priority": 1732,
+    "compile_profile": 1732,
+    "extra_compile_timeout_s": 1732,
+    "extra_replay_timeout_s": 1732,
+    "module": 1732,
+    "submitter": 1732,
+    "phase": 1732,
+    "phase_detail": 1732,
+    "phase_updated_at": 1732,
+    "compiled_at": 1732,
+    "attempt": 1732,
+    "file_count": 1732,
+    "archive_status": 1732,
+    "archive_pr_url": 1732
+  },
+  "warnings": [
+    "16 record(s) carry oom_killed/oom labels without cgroup oom_kill evidence and are separated under unverified_oom_flag.",
+    "1732 record(s) lack per-phase peak telemetry; job-level peak_ram_mb was NOT extrapolated to compile or replay phase peaks."
+  ]
+}

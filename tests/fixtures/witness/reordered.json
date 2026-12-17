@@ -1,0 +1,6 @@
+{
+  "start": 0,
+  "count": 2,
+  "pairs": [[3, 3], [2, 2]],
+  "expected_error": "reordered"
+}

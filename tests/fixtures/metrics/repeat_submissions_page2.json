@@ -1,0 +1,34 @@
+{
+  "page": 2,
+  "items": [
+    {
+      "job_id": "job-syn-402",
+      "task_id": "task-epsilon",
+      "input_digest": "sha256:eeee000000000000000000000000000000000000000000000000000000000001",
+      "tier": "standard",
+      "worker": "worker-02",
+      "status": "rejected",
+      "failure_phase": "compile",
+      "created_at": "2026-01-15T11:05:00Z",
+      "finished_at": "2026-01-15T11:06:00Z",
+      "peak_ram_mb": 16100.0,
+      "compile_peak_ram_mb": 16100.0,
+      "compile_backoff_steps": 2,
+      "cgroup_events": {"oom": 1, "oom_kill": 1}
+    },
+    {
+      "job_id": "job-syn-403",
+      "task_id": "task-epsilon",
+      "input_digest": "sha256:eeee000000000000000000000000000000000000000000000000000000000002",
+      "tier": "standard",
+      "worker": "worker-01",
+      "status": "accepted",
+      "created_at": "2026-01-15T11:15:00Z",
+      "peak_ram_mb": 4200.0,
+      "compile_peak_ram_mb": 4200.0,
+      "replay_peak_ram_mb": 1800.0,
+      "compile_backoff_steps": 0,
+      "replay_backoff_steps": 0
+    }
+  ]
+}

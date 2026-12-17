@@ -1,0 +1,23 @@
+{
+  "schema_version": "2.0.0",
+  "note": "Fixed synthetic sample report for verifying paired-statistics reproducibility (#6). Not a production measurement.",
+  "lean": "Lean (version 4.36.0, synthetic-fixture)",
+  "toolchain": "leanprover/lean4:v4.36.0",
+  "platform": "linux",
+  "warmup_runs": 1,
+  "runs": 6,
+  "samples": [
+    {"case_id": "compute_range_small", "run": 1, "warmup": true,  "variant": "Whole", "ok": true, "status": "ok", "peak_mib": 340.0, "seconds": 1.90},
+    {"case_id": "compute_range_small", "run": 1, "warmup": true,  "variant": "Split", "ok": true, "status": "ok", "peak_mib": 310.0, "seconds": 1.85},
+    {"case_id": "compute_range_small", "run": 2, "warmup": false, "variant": "Split", "ok": true, "status": "ok", "peak_mib": 270.0, "seconds": 1.60},
+    {"case_id": "compute_range_small", "run": 2, "warmup": false, "variant": "Whole", "ok": true, "status": "ok", "peak_mib": 320.0, "seconds": 1.70},
+    {"case_id": "compute_range_small", "run": 3, "warmup": false, "variant": "Whole", "ok": true, "status": "ok", "peak_mib": 318.0, "seconds": 1.68},
+    {"case_id": "compute_range_small", "run": 3, "warmup": false, "variant": "Split", "ok": true, "status": "ok", "peak_mib": 272.0, "seconds": 1.62},
+    {"case_id": "compute_range_small", "run": 4, "warmup": false, "variant": "Split", "ok": true, "status": "ok", "peak_mib": 274.0, "seconds": 1.65},
+    {"case_id": "compute_range_small", "run": 4, "warmup": false, "variant": "Whole", "ok": true, "status": "ok", "peak_mib": 322.0, "seconds": 1.72},
+    {"case_id": "compute_range_small", "run": 5, "warmup": false, "variant": "Whole", "ok": true, "status": "ok", "peak_mib": 319.0, "seconds": 1.69},
+    {"case_id": "compute_range_small", "run": 5, "warmup": false, "variant": "Split", "ok": true, "status": "ok", "peak_mib": 271.0, "seconds": 1.61},
+    {"case_id": "compute_range_small", "run": 6, "warmup": false, "variant": "Split", "ok": true, "status": "ok", "peak_mib": 273.0, "seconds": 1.63},
+    {"case_id": "compute_range_small", "run": 6, "warmup": false, "variant": "Whole", "ok": true, "status": "ok", "peak_mib": 321.0, "seconds": 1.71}
+  ]
+}

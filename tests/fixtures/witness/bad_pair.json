@@ -1,0 +1,6 @@
+{
+  "start": 0,
+  "count": 2,
+  "pairs": [[2, 3], [3, 3]],
+  "expected_error": "wrong_sum"
+}

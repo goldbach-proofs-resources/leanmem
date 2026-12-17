@@ -1,0 +1,6 @@
+{
+  "start": 0,
+  "count": 3,
+  "pairs": [[2, 2], [3, 3]],
+  "expected_error": "length_mismatch"
+}

@@ -1,0 +1,117 @@
+name: smoke
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  smoke:
+    name: Smoke (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Run Python unit tests (stdlib unittest)
+        run: python -m unittest discover -s tests -v
+
+      - name: Install Lean toolchain (Linux)
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          set -euo pipefail
+          TC="$(tr -d '\r\n' < lean-toolchain)"
+          curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh | sh -s -- -y --no-modify-path --default-toolchain "${TC}"
+          echo "${HOME}/.elan/bin" >> "${GITHUB_PATH}"
+
+      - name: Install Lean toolchain (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $tc = (Get-Content -Raw lean-toolchain).Trim()
+          Invoke-WebRequest -Uri "https://raw.githubusercontent.com/leanprover/elan/master/elan-init.ps1" -OutFile "elan-init.ps1"
+          .\elan-init.ps1 -y --no-modify-path --default-toolchain $tc
+          Remove-Item -Force "elan-init.ps1"
+          Add-Content -Path $env:GITHUB_PATH -Value "$env:USERPROFILE\.elan\bin"
+
+      - name: Verify Lean 4.36.0 version
+        shell: bash
+        run: |
+          set -euo pipefail
+          VER="$(lean --version)"
+          echo "${VER}"
+          echo "${VER}" | grep -q "4.36.0"
+
+      - name: Run non-zero start with tail smoke check (no fixed MiB gate)
+        shell: bash
+        run: |
+          set -euo pipefail
+          python leanmem.py --start 7 --count 17 --chunk 4 --runs 1 --timeout 180 --out out/ci-smoke
+          python -m leanmem_pkg.audit --source out/ci-smoke/Whole.lean --log out/ci-smoke/runs/r01_Whole/Whole.log --prelude Range.lean --start 7 --count 17 --policy goldbach-ci
+          python -m leanmem_pkg.audit --source out/ci-smoke/Split.lean --log out/ci-smoke/runs/r01_Split/Split.log --prelude Range.lean --start 7 --count 17 --policy goldbach-ci
+
+      - name: Compile Lean specs, witness verifier, templates, and Init baselines
+        shell: bash
+        run: |
+          set -euo pipefail
+          lean -j1 -o Range.olean Range.lean
+          LEAN_PATH=. lean -j1 -o RangeSpec.olean RangeSpec.lean
+          LEAN_PATH=. lean -j1 -o Witness.olean Witness.lean
+          lean -j1 templates/IntervalTemplate.lean
+          lean -j1 templates/ContinuationTemplate.lean
+          lean -j1 benchmarks/imports/empty_init.lean
+          lean -j1 benchmarks/imports/defs_init.lean
+          lean -j1 benchmarks/imports/proof_init.lean
+
+      - name: Verify negative CLI args and negative Lean fixtures fail
+        shell: bash
+        run: |
+          set -euo pipefail
+          if python leanmem.py --start -1 --count 4 --chunk 2 --generate-only --out out/neg-args; then
+            echo "ERROR: negative start unexpectedly succeeded" >&2
+            exit 1
+          fi
+          if python leanmem.py --start 7 --count 17 --chunk 4 --generate-only --out out/ci-smoke; then
+            echo "ERROR: non-empty --out unexpectedly succeeded" >&2
+            exit 1
+          fi
+          for f in \
+            templates/negative/WrongBoundary.lean \
+            templates/negative/ForgedState.lean \
+            tests/fixtures/witness/BadPair.lean \
+            tests/fixtures/witness/FakePrime.lean \
+            tests/fixtures/witness/MissingEntry.lean \
+            tests/fixtures/witness/Reordered.lean; do
+            echo "Checking expected failure: ${f}"
+            if LEAN_PATH=. lean -j1 "${f}"; then
+              echo "ERROR: negative fixture ${f} unexpectedly compiled" >&2
+              exit 1
+            fi
+          done
+
+      - name: Print smoke report summary on failure
+        if: failure()
+        shell: bash
+        run: |
+          for f in out/ci-smoke/summary.json out/ci-smoke/runs/*/*.log; do
+            if [ -f "${f}" ]; then
+              echo "=== ${f} ==="
+              cat "${f}"
+            fi
+          done

@@ -1,0 +1,22 @@
+{
+  "schema_version": "2.0.0",
+  "manifest": "small.json",
+  "tier": "small",
+  "toolchain": "leanprover/lean4:v4.36.0",
+  "platform": "linux",
+  "threads": 1,
+  "cache_policy": "fresh_process_isolated_olean",
+  "warmup_runs": 1,
+  "min_runs": 5,
+  "overall": {
+    "paired_count": 0,
+    "unpaired_count": 0,
+    "meets_min_paired_runs": false,
+    "failure_counts": {"baseline": 0, "candidate": 0, "total": 0, "by_reason": {}},
+    "paired_peak_delta_mib": {"median": null, "iqr": null, "stdev": null},
+    "paired_time_delta_seconds": {"median": null, "iqr": null, "stdev": null},
+    "peak_regression_detected": false,
+    "unpaired_failures": []
+  },
+  "notes": "Fill using `python -m leanmem_pkg.bench summarize <report.json>`. Do not extrapolate to production proofs."
+}
