@@ -6,6 +6,12 @@ Start with [#19](https://github.com/goldbach-proofs-resources/leanmem/issues/19)
 The production work covers single-declaration failures, shared host budgets and Leck replay.
 Keep raw submissions, access URLs and logs outside this repository.
 
+| CI work in [goldbach-ci](https://github.com/Goldbach-Proofs/goldbach-ci) | Tracking issue |
+| --- | --- |
+| Share host memory across compilation and replay, retain backoff history | [#22](https://github.com/goldbach-proofs-resources/leanmem/issues/22) |
+| Interrupt repeated single-process failures and evaluate early limits | [#23](https://github.com/goldbach-proofs-resources/leanmem/issues/23) |
+| Test bounded freezing, targeted reclaim and recovery on isolated workers | [#24](https://github.com/goldbach-proofs-resources/leanmem/issues/24) |
+
 LeanMem is an experimental tool for measuring peak memory during Lean 4 proof compilation.
 It compares one `decide +kernel` check against a tree of independently checked
 subranges with the same final statement. The Lean proof of `check_add` in
