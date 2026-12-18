@@ -17,12 +17,14 @@ KNOWN_FIELDS = frozenset(
         "task_id",
         "input_digest",
         "source_digest",
+        "bundle_sha256",
         "tier",
         "worker",
         "worker_id",
         "host",
         "status",
         "outcome",
+        "phase",
         "failure_phase",
         "failure_category",
         "failure_evidence",
@@ -38,13 +40,24 @@ KNOWN_FIELDS = frozenset(
         "duration_seconds",
         "compile_seconds",
         "replay_seconds",
+        "peak_mem_mb",
         "peak_ram_mb",
         "peak_swap_mb",
+        "compile_peak_mem_mb",
         "compile_peak_ram_mb",
         "compile_peak_swap_mb",
+        "replay_peak_mem_mb",
         "replay_peak_ram_mb",
         "replay_peak_swap_mb",
         "shadow_replay_peak_ram_mb",
+        "peak_anon_mb",
+        "peak_file_mb",
+        "pswpin_delta",
+        "pswpout_delta",
+        "refault_anon_delta",
+        "refault_file_delta",
+        "budget_wait_ms",
+        "metrics",
         "phase_metrics",
         "compile_backoff_steps",
         "replay_backoff_steps",
@@ -83,7 +96,11 @@ CATEGORIES = (
 
 VALID_DENOMINATORS = ("all_attempts", "completed", "rejected_subset")
 _OK_STATUSES = frozenset({"ok", "accepted", "passed", "succeeded", "success", "verified"})
-_REPLAY_PHASES = frozenset({"replay", "formal_replay", "shadow_replay", "leck", "shadow_leck"})
+_REPLAY_PHASES = frozenset({"replay", "replaying", "formal_replay", "shadow_replay", "leck", "shadow_leck"})
+_COMPILE_PHASES = frozenset({"compile", "compiling", "dep", "compiling_deps"})
+_NON_FAILURE_PHASES = frozenset({"", "completed", "queued", "pending"})
+_SENSITIVE_FIELDS = frozenset({"submitter", "archive_pr_url", "callback_url", "diagnostic", "token", "email"})
+_MIB = 1024 * 1024
 
 
 def parse_iso_utc(value: Any) -> datetime | None:
@@ -202,12 +219,27 @@ def _has_memory_pressure_evidence(rec: Mapping[str, Any]) -> bool:
     swap = _opt_float(rec.get("peak_swap_mb"))
     if swap is not None and swap > 0.0:
         return True
+    pswpout_top = _opt_int(rec.get("pswpout_delta"))
+    if pswpout_top is not None and pswpout_top > 0:
+        return True
     mstat = rec.get("memory_stat")
     if isinstance(mstat, Mapping):
         pswpout = _opt_int(mstat.get("pswpout") or mstat.get("pswpout_delta"))
         if pswpout is not None and pswpout > 0:
             return True
     return False
+
+
+def _extract_failure_phase(rec: Mapping[str, Any]) -> str | None:
+    raw = rec.get("failure_phase")
+    if raw is not None and str(raw).strip():
+        return str(raw).strip()
+    phase = rec.get("phase")
+    if phase is not None:
+        cleaned = str(phase).strip()
+        if cleaned.lower() not in _NON_FAILURE_PHASES:
+            return cleaned
+    return None
 
 
 def classify_record(rec: Mapping[str, Any]) -> tuple[str, bool, list[str]]:
@@ -219,7 +251,8 @@ def classify_record(rec: Mapping[str, Any]) -> tuple[str, bool, list[str]]:
     status = str(rec.get("status") or rec.get("outcome") or "").strip().lower()
     reason = str(rec.get("termination_reason") or rec.get("failure_category") or "").strip().lower()
     error_code = str(rec.get("error_code") or "").strip().lower()
-    phase = str(rec.get("failure_phase") or "").strip().lower()
+    phase_val = _extract_failure_phase(rec)
+    phase = phase_val.lower() if phase_val is not None else ""
     timeout_phase = str(rec.get("timeout_phase") or "").strip().lower()
 
     if rec.get("cancelled") is True or status == "cancelled" or reason == "cancelled" or error_code == "cancelled":
@@ -248,7 +281,7 @@ def classify_record(rec: Mapping[str, Any]) -> tuple[str, bool, list[str]]:
         or timeout_phase == "compile"
         or (
             (rec.get("timed_out") is True or status == "timeout" or reason == "wall_timeout")
-            and phase in ("", "compile", "dep")
+            and (phase == "" or phase in _COMPILE_PHASES)
         )
     ):
         return ("compile_timeout", False, notes)
@@ -281,7 +314,7 @@ def classify_record(rec: Mapping[str, Any]) -> tuple[str, bool, list[str]]:
             "statement_import_error",
             "precompiled_policy_violation",
         )
-        or phase in ("compile", "dep")
+        or (phase in _COMPILE_PHASES and status not in _OK_STATUSES)
     ):
         return ("compile_error", False, notes)
 
@@ -293,54 +326,87 @@ def classify_record(rec: Mapping[str, Any]) -> tuple[str, bool, list[str]]:
 
 
 def _normalize_record(rec: Mapping[str, Any]) -> dict[str, Any]:
-    job_id = str(rec.get("job_id") or rec.get("id") or "")
-    task_id = str(rec.get("task_id") or "unknown_task")
-    digest = str(rec.get("input_digest") or rec.get("source_digest") or "missing_digest")
-    tier = str(rec.get("tier") or "unknown_tier")
-    host = str(rec.get("host") or rec.get("worker") or rec.get("worker_id") or "unknown_host")
-    status = str(rec.get("status") or rec.get("outcome") or "unknown").lower()
-    failure_phase = rec.get("failure_phase")
-    ts_raw = rec.get("created_at") or rec.get("started_at") or rec.get("finished_at") or rec.get("timestamp")
+    nested_metrics = rec.get("metrics")
+    if isinstance(nested_metrics, Mapping):
+        src: dict[str, Any] = dict(nested_metrics)
+        for k, v in rec.items():
+            if k != "metrics" and (k not in src or v is not None):
+                src[k] = v
+    else:
+        src = dict(rec)
+
+    job_id = str(src.get("job_id") or src.get("id") or "")
+    task_id = str(src.get("task_id") or "unknown_task")
+    digest_raw = src.get("input_digest") or src.get("source_digest") or src.get("bundle_sha256")
+    digest = str(digest_raw).strip() if digest_raw is not None and str(digest_raw).strip() else None
+    tier = str(src.get("tier") or "unknown_tier")
+    host = str(src.get("host") or src.get("worker") or src.get("worker_id") or "unknown_host")
+    status = str(src.get("status") or src.get("outcome") or "unknown").strip().lower()
+    failure_phase = _extract_failure_phase(src)
+    ts_raw = src.get("created_at") or src.get("started_at") or src.get("finished_at") or src.get("timestamp")
     ts_dt = parse_iso_utc(ts_raw)
 
-    pm = rec.get("phase_metrics") if isinstance(rec.get("phase_metrics"), Mapping) else {}
+    pm = src.get("phase_metrics") if isinstance(src.get("phase_metrics"), Mapping) else {}
     compile_pm = pm.get("compile") if isinstance(pm.get("compile"), Mapping) else {}
     replay_pm = pm.get("replay") if isinstance(pm.get("replay"), Mapping) else {}
     shadow_pm = pm.get("shadow_replay") if isinstance(pm.get("shadow_replay"), Mapping) else {}
 
     # NEVER infer missing per-phase peaks from job-level peak_ram_mb!
-    compile_peak = _opt_float(rec.get("compile_peak_ram_mb"))
+    compile_peak = _opt_float(src.get("compile_peak_ram_mb"))
     if compile_peak is None:
         compile_peak = _opt_float(compile_pm.get("peak_ram_mb"))
-    replay_peak = _opt_float(rec.get("replay_peak_ram_mb"))
+    replay_peak = _opt_float(src.get("replay_peak_ram_mb"))
     if replay_peak is None:
         replay_peak = _opt_float(replay_pm.get("peak_ram_mb"))
-    shadow_peak = _opt_float(rec.get("shadow_replay_peak_ram_mb"))
+    shadow_peak = _opt_float(src.get("shadow_replay_peak_ram_mb"))
     if shadow_peak is None:
         shadow_peak = _opt_float(shadow_pm.get("peak_ram_mb"))
 
     missing_phase_peak = (compile_peak is None) or (replay_peak is None)
 
-    mstat = rec.get("memory_stat") if isinstance(rec.get("memory_stat"), Mapping) else {}
-    mev = rec.get("memory_events_local") if isinstance(rec.get("memory_events_local"), Mapping) else (
-        rec.get("cgroup_events") if isinstance(rec.get("cgroup_events"), Mapping) else {}
-    )
-    psi_full = _opt_float(rec.get("memory_pressure_full_delta_us"))
+    mstat = src.get("memory_stat") if isinstance(src.get("memory_stat"), Mapping) else {}
+    mev: Mapping[str, Any] = {}
+    for ev_key in ("memory_events_local", "memory_events_delta", "cgroup_events"):
+        cand = src.get(ev_key)
+        if isinstance(cand, Mapping):
+            mev = cand
+            break
+    psi_full = _opt_float(src.get("memory_pressure_full_delta_us"))
     if psi_full is None:
-        psi_full = _opt_float(rec.get("psi_full_delta_us"))
+        psi_full = _opt_float(src.get("psi_full_delta_us"))
+
+    anon_bytes = _opt_int(mstat.get("anon_bytes") if "anon_bytes" in mstat else mstat.get("anon"))
+    if anon_bytes is None:
+        peak_anon_mb = _opt_float(src.get("peak_anon_mb"))
+        if peak_anon_mb is not None:
+            anon_bytes = int(round(peak_anon_mb * _MIB))
+    file_bytes = _opt_int(mstat.get("file_bytes") if "file_bytes" in mstat else mstat.get("file"))
+    if file_bytes is None:
+        peak_file_mb = _opt_float(src.get("peak_file_mb"))
+        if peak_file_mb is not None:
+            file_bytes = int(round(peak_file_mb * _MIB))
+    pswpin = _opt_int(mstat.get("pswpin_delta") if "pswpin_delta" in mstat else mstat.get("pswpin"))
+    if pswpin is None:
+        pswpin = _opt_int(src.get("pswpin_delta"))
+    pswpout = _opt_int(mstat.get("pswpout_delta") if "pswpout_delta" in mstat else mstat.get("pswpout"))
+    if pswpout is None:
+        pswpout = _opt_int(src.get("pswpout_delta"))
 
     telemetry_v8 = {
-        "anon_bytes": _opt_int(mstat.get("anon_bytes") if "anon_bytes" in mstat else mstat.get("anon")),
-        "file_bytes": _opt_int(mstat.get("file_bytes") if "file_bytes" in mstat else mstat.get("file")),
-        "pswpin": _opt_int(mstat.get("pswpin_delta") if "pswpin_delta" in mstat else mstat.get("pswpin")),
-        "pswpout": _opt_int(mstat.get("pswpout_delta") if "pswpout_delta" in mstat else mstat.get("pswpout")),
+        "anon_bytes": anon_bytes,
+        "file_bytes": file_bytes,
+        "pswpin": pswpin,
+        "pswpout": pswpout,
+        "refault_anon_delta": _opt_int(src.get("refault_anon_delta")),
+        "refault_file_delta": _opt_int(src.get("refault_file_delta")),
         "events_max": _opt_int(mev.get("max")),
         "events_oom": _opt_int(mev.get("oom")),
         "events_oom_kill": _opt_int(mev.get("oom_kill")),
         "events_oom_group_kill": _opt_int(mev.get("oom_group_kill")),
         "psi_full_delta_us": psi_full,
-        "cgroup_scope": rec.get("cgroup_scope"),
-        "cgroup_reused": rec.get("cgroup_reused"),
+        "budget_wait_ms": _opt_int(src.get("budget_wait_ms")),
+        "cgroup_scope": src.get("cgroup_scope"),
+        "cgroup_reused": src.get("cgroup_reused"),
     }
 
     missing_telemetry: list[str] = []
@@ -357,8 +423,9 @@ def _normalize_record(rec: Mapping[str, Any]) -> dict[str, Any]:
     if telemetry_v8["psi_full_delta_us"] is None:
         missing_telemetry.append("memory_pressure_full_delta_us")
 
-    category, needs_verif, notes = classify_record(rec)
-    unknown_fields = {k: v for k, v in rec.items() if k not in KNOWN_FIELDS}
+    category, needs_verif, notes = classify_record(src)
+    unknown_fields = {k: v for k, v in src.items() if k not in KNOWN_FIELDS}
+    confirmed_single = src.get("confirmed_single_oom")
 
     return {
         "job_id": job_id,
@@ -367,25 +434,26 @@ def _normalize_record(rec: Mapping[str, Any]) -> dict[str, Any]:
         "tier": tier,
         "host": host,
         "status": status,
-        "failure_phase": str(failure_phase) if failure_phase is not None else None,
+        "failure_phase": failure_phase,
         "timestamp": ts_dt.strftime("%Y-%m-%dT%H:%M:%SZ") if ts_dt is not None else None,
         "_ts_sort": ts_dt.timestamp() if ts_dt is not None else float("inf"),
         "category": category,
-        "is_failure": category != "ok",
+        "is_failure": category not in ("ok", "cancelled"),
+        "confirmed_single_oom": confirmed_single if isinstance(confirmed_single, bool) else None,
         "needs_verification": needs_verif,
         "notes": notes,
-        "peak_ram_mb": _opt_float(rec.get("peak_ram_mb")),
-        "peak_swap_mb": _opt_float(rec.get("peak_swap_mb")),
+        "peak_ram_mb": _opt_float(src.get("peak_ram_mb")),
+        "peak_swap_mb": _opt_float(src.get("peak_swap_mb")),
         "compile_peak_ram_mb": compile_peak,
-        "compile_peak_swap_mb": _opt_float(rec.get("compile_peak_swap_mb")),
+        "compile_peak_swap_mb": _opt_float(src.get("compile_peak_swap_mb")),
         "replay_peak_ram_mb": replay_peak,
-        "replay_peak_swap_mb": _opt_float(rec.get("replay_peak_swap_mb")),
+        "replay_peak_swap_mb": _opt_float(src.get("replay_peak_swap_mb")),
         "shadow_replay_peak_ram_mb": shadow_peak,
-        "compile_seconds": _opt_float(rec.get("compile_seconds")),
-        "replay_seconds": _opt_float(rec.get("replay_seconds")),
-        "duration_seconds": _opt_float(rec.get("duration_seconds")),
-        "compile_backoff_steps": _opt_int(rec.get("compile_backoff_steps")),
-        "replay_backoff_steps": _opt_int(rec.get("replay_backoff_steps")),
+        "compile_seconds": _opt_float(src.get("compile_seconds")),
+        "replay_seconds": _opt_float(src.get("replay_seconds")),
+        "duration_seconds": _opt_float(src.get("duration_seconds")),
+        "compile_backoff_steps": _opt_int(src.get("compile_backoff_steps")),
+        "replay_backoff_steps": _opt_int(src.get("replay_backoff_steps")),
         "missing_phase_peak": missing_phase_peak,
         "missing_telemetry": missing_telemetry,
         "telemetry_v8": telemetry_v8,
@@ -447,6 +515,9 @@ def summarize_metrics(
     repeat_failures_by_task = 0
     first_failures_by_input = 0
     repeat_failures_by_input = 0
+    missing_input_digest_count = 0
+    failed_missing_digest = 0
+    confirmed_single_oom_count = 0
     failed_task_ids: set[str] = set()
 
     compile_low_replay_high = 0
@@ -465,8 +536,14 @@ def summarize_metrics(
         _inc(by_category, cat)
         _inc(by_tier, rec["tier"])
         _inc(by_host, rec["host"])
-        _inc(by_input_digest, rec["input_digest"])
+        if rec["input_digest"] is None:
+            missing_input_digest_count += 1
+            _inc(by_input_digest, "<missing>")
+        else:
+            _inc(by_input_digest, rec["input_digest"])
         _inc(by_status, rec["status"])
+        if rec["confirmed_single_oom"] is True:
+            confirmed_single_oom_count += 1
         if rec["is_failure"]:
             phase_key = rec["failure_phase"] if rec["failure_phase"] is not None else "<missing>"
             _inc(by_failure_phase, phase_key)
@@ -476,12 +553,15 @@ def summarize_metrics(
                 first_failures_by_task += 1
             else:
                 repeat_failures_by_task += 1
-            inp_key = (rec["task_id"], rec["input_digest"])
-            if inp_key not in seen_failed_inputs:
-                seen_failed_inputs.add(inp_key)
-                first_failures_by_input += 1
+            if rec["input_digest"] is None:
+                failed_missing_digest += 1
             else:
-                repeat_failures_by_input += 1
+                inp_key = (rec["task_id"], rec["input_digest"])
+                if inp_key not in seen_failed_inputs:
+                    seen_failed_inputs.add(inp_key)
+                    first_failures_by_input += 1
+                else:
+                    repeat_failures_by_input += 1
 
         if rec["needs_verification"]:
             unverified_count += 1
@@ -534,7 +614,14 @@ def summarize_metrics(
         )
     if missing_jid > 0:
         warnings.append(f"{missing_jid} record(s) lacked job_id and could not be deduplicated.")
+    if missing_input_digest_count > 0:
+        warnings.append(
+            f"{missing_input_digest_count} record(s) lacked input_digest/source_digest/bundle_sha256 "
+            "and were excluded from per-input failure deduplication."
+        )
 
+    failed_attempts = sum(1 for r in filtered if r["is_failure"])
+    all_failed_missing_digest = failed_attempts > 0 and failed_missing_digest == failed_attempts
     timestamps = [r["timestamp"] for r in filtered if r["timestamp"] is not None]
     report: dict[str, Any] = {
         "schema_version": schema.SCHEMA_VERSION,
@@ -558,13 +645,17 @@ def summarize_metrics(
         "totals": {
             "attempts": attempts,
             "unique_task_ids": len({r["task_id"] for r in filtered}),
-            "unique_input_digests": len({r["input_digest"] for r in filtered}),
-            "failed_attempts": sum(1 for r in filtered if r["is_failure"]),
+            "unique_input_digests": len({r["input_digest"] for r in filtered if r["input_digest"] is not None}),
+            "missing_input_digest_attempts": missing_input_digest_count,
+            "failed_attempts": failed_attempts,
+            "cancelled_attempts": by_category["cancelled"],
+            "confirmed_single_oom_attempts": confirmed_single_oom_count,
             "failed_unique_task_ids": len(failed_task_ids),
             "first_failures": first_failures_by_task,
             "repeat_failures": repeat_failures_by_task,
-            "first_failures_by_input": first_failures_by_input,
-            "repeat_failures_by_input": repeat_failures_by_input,
+            "first_failures_by_input": None if all_failed_missing_digest else first_failures_by_input,
+            "repeat_failures_by_input": None if all_failed_missing_digest else repeat_failures_by_input,
+            "failed_attempts_missing_input_digest": failed_missing_digest,
             "needs_verification": unverified_count,
         },
         "by_category": by_category,
@@ -597,6 +688,36 @@ def summarize_metrics(
     return report
 
 
+def anonymize_report_hosts(report: dict[str, Any]) -> None:
+    """Replace host keys with contiguous worker labels without leaking unknown_host rank or sensitive fields."""
+    by_host = report.get("by_host")
+    if not isinstance(by_host, dict):
+        return
+    anon_map: dict[str, str] = {}
+    anon_counts: dict[str, int] = {}
+    real_hosts = sorted(hk for hk in by_host if hk != "unknown_host")
+    for idx, hk in enumerate(real_hosts, start=1):
+        label = f"worker-{idx:03d}"
+        anon_map[hk] = label
+        anon_counts[label] = anon_counts.get(label, 0) + int(by_host[hk])
+    if "unknown_host" in by_host:
+        anon_map["unknown_host"] = "unknown_host"
+        anon_counts["unknown_host"] = int(by_host["unknown_host"])
+    report["by_host"] = anon_counts
+    records = report.get("records")
+    if isinstance(records, list):
+        for rec in records:
+            if not isinstance(rec, dict):
+                continue
+            if rec.get("host") in anon_map:
+                rec["host"] = anon_map[rec["host"]]
+            unknown = rec.get("unknown_fields")
+            if isinstance(unknown, dict):
+                for key in list(unknown):
+                    if key.lower() in _SENSITIVE_FIELDS:
+                        del unknown[key]
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("files", type=Path, nargs="+", help="JSON files (list or paginated metrics response)")
@@ -616,18 +737,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         denominator=args.denominator,
         include_records=args.include_records,
     )
-    if args.anonymize_hosts and isinstance(report.get("by_host"), dict):
-        anon_map: dict[str, str] = {}
-        anon_counts: dict[str, int] = {}
-        for idx, (hk, cnt) in enumerate(sorted(report["by_host"].items()), start=1):
-            label = "unknown_host" if hk == "unknown_host" else f"worker-{idx:03d}"
-            anon_map[hk] = label
-            anon_counts[label] = anon_counts.get(label, 0) + int(cnt)
-        report["by_host"] = anon_counts
-        if "records" in report and isinstance(report["records"], list):
-            for rec in report["records"]:
-                if isinstance(rec, dict) and rec.get("host") in anon_map:
-                    rec["host"] = anon_map[rec["host"]]
+    if args.anonymize_hosts:
+        anonymize_report_hosts(report)
     if args.out is not None:
         schema.write_json_atomic(args.out, report)
     print(json.dumps(report, indent=2))

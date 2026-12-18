@@ -103,6 +103,101 @@ class TestMetricsReport(unittest.TestCase):
         self.assertEqual(rep["by_category"]["replay_timeout"], 1)
         self.assertEqual(rep["by_category"]["replay_failed"], 1)
 
+    def test_pr164_fields_cancelled_exclusion_missing_digest_and_anonymize(self) -> None:
+        import contextlib
+        import io
+        import json
+        import tempfile
+
+        rows = [
+            {
+                "job_id": "p1",
+                "task_id": "T1",
+                "status": "rejected",
+                "phase": "completed",
+                "worker_id": "alpha-node",
+                "bundle_sha256": "sha-aaa",
+                "submitter": "secret-alice",
+                "archive_pr_url": "https://github.com/org/repo/pull/999",
+                "metrics": {
+                    "failure_phase": "compiling",
+                    "failure_category": "cgroup_oom",
+                    "confirmed_single_oom": True,
+                    "compile_peak_ram_mb": 100.0,
+                    "replay_peak_ram_mb": 10.0,
+                    "peak_anon_mb": 2.0,
+                    "peak_file_mb": 1.0,
+                    "pswpin_delta": 4,
+                    "pswpout_delta": 8,
+                    "refault_anon_delta": 2,
+                    "refault_file_delta": 1,
+                    "psi_full_delta_us": 500,
+                    "memory_events_delta": {"oom_kill": 1},
+                    "budget_wait_ms": 250,
+                },
+            },
+            {
+                "job_id": "p2",
+                "task_id": "T1",
+                "status": "cancelled",
+                "worker_id": None,
+                "bundle_sha256": "sha-aaa",
+            },
+            {
+                "job_id": "p3",
+                "task_id": "T2",
+                "status": "timeout",
+                "phase": "replaying",
+                "worker_id": "zeta-node",
+                "pswpout_delta": 12,
+                "bundle_sha256": "sha-bbb",
+            },
+        ]
+        rep = metrics_report.summarize_metrics(rows, include_records=True)
+        self.assertEqual(rep["totals"]["failed_attempts"], 2)
+        self.assertEqual(rep["totals"]["cancelled_attempts"], 1)
+        self.assertEqual(rep["totals"]["confirmed_single_oom_attempts"], 1)
+        self.assertEqual(rep["totals"]["unique_input_digests"], 2)
+        self.assertEqual(rep["telemetry_v8_coverage"]["records_with_any_v8_field"], 2)
+        self.assertEqual(rep["by_category"]["kernel_oom"], 1)
+        self.assertEqual(rep["by_category"]["cancelled"], 1)
+        self.assertEqual(rep["by_category"]["replay_timeout"], 1)
+        self.assertEqual(rep["phase_peaks"]["replay_timeout_without_mem_evidence"], 0)
+        by_id = {r["job_id"]: r for r in rep["records"]}
+        self.assertEqual(by_id["p1"]["failure_phase"], "compiling")
+        self.assertEqual(by_id["p1"]["telemetry_v8"]["anon_bytes"], 2 * 1024 * 1024)
+        self.assertEqual(by_id["p1"]["telemetry_v8"]["file_bytes"], 1024 * 1024)
+        self.assertEqual(by_id["p1"]["telemetry_v8"]["events_oom_kill"], 1)
+        self.assertEqual(by_id["p1"]["telemetry_v8"]["budget_wait_ms"], 250)
+        self.assertTrue(by_id["p1"]["confirmed_single_oom"])
+        self.assertEqual(by_id["p3"]["failure_phase"], "replaying")
+
+        # Missing input_digest across all failures yields None + warning (never duplicates task_id).
+        no_digest = [
+            {"job_id": "m1", "task_id": "T9", "status": "rejected", "error_code": "compile_error"},
+            {"job_id": "m2", "task_id": "T9", "status": "rejected", "error_code": "compile_error"},
+        ]
+        rep_nd = metrics_report.summarize_metrics(no_digest)
+        self.assertEqual(rep_nd["totals"]["unique_input_digests"], 0)
+        self.assertEqual(rep_nd["totals"]["missing_input_digest_attempts"], 2)
+        self.assertIsNone(rep_nd["totals"]["first_failures_by_input"])
+        self.assertIsNone(rep_nd["totals"]["repeat_failures_by_input"])
+        self.assertTrue(any("input_digest" in w for w in rep_nd["warnings"]))
+
+        # CLI --anonymize-hosts produces contiguous worker IDs and strips sensitive fields.
+        with tempfile.TemporaryDirectory() as tmp:
+            in_path = pathlib.Path(tmp) / "rows.json"
+            out_path = pathlib.Path(tmp) / "out.json"
+            in_path.write_text(json.dumps(rows), encoding="utf-8")
+            with contextlib.redirect_stdout(io.StringIO()):
+                rc = metrics_report.main([str(in_path), "--anonymize-hosts", "--include-records", "--out", str(out_path)])
+            self.assertEqual(rc, 0)
+            anon = json.loads(out_path.read_text(encoding="utf-8"))
+        self.assertEqual(list(anon["by_host"].keys()), ["worker-001", "worker-002", "unknown_host"])
+        for rec in anon["records"]:
+            self.assertNotIn("submitter", rec["unknown_fields"])
+            self.assertNotIn("archive_pr_url", rec["unknown_fields"])
+
 
 if __name__ == "__main__":
     unittest.main()
