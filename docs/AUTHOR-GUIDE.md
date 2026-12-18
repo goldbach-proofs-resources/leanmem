@@ -15,7 +15,10 @@ Use Lean 4.36.0 (matching [`lean-toolchain`](../lean-toolchain)) with `-j1` and
 an explicit wall timeout. Optionally add `-M <MiB>` for an early RSS check:
 
 ```sh
+# For Init-only files (4096 MiB is too low for Mathlib imports):
 python -m leanmem_pkg.selfcheck MyProof.lean --out out/selfcheck -M 4096 --timeout 180
+# For Mathlib-importing files (use >= 12288 MiB; e.g. 32768 for standard, 49152 for grh):
+python -m leanmem_pkg.selfcheck MyProof.lean --out out/selfcheck -M 32768 --timeout 180
 ```
 
 Add `--profile` to run a declaration-prefix sweep and emit `heaviest_decl_hint`:
@@ -26,10 +29,14 @@ python -m leanmem_pkg.selfcheck MyProof.lean --out out/selfcheck --profile --tim
 
 ### Important caveat: `-M` RSS check vs. cgroup hard limits
 
-Lean's `-M` flag periodically checks **process RSS only**. It does **not** cover
-the full cgroup's RAM plus swap/ZRAM or page cache, and it is **not** guaranteed
-to trigger before a kernel cgroup OOM kill or a thrash-monitor abort. Always
-keep an OS cgroup hard limit and a wall-clock timeout alongside `-M`.
+Lean's `-M` flag periodically checks **process RSS (`VmRSS`) only**, **including**
+shared read-only Mathlib `.olean` mappings (~6.2–6.8 GiB `RssFile`), and raises
+`SIGABRT` when exceeded. Setting `-M 4096` on a Mathlib-importing file aborts
+immediately during `import Mathlib` (see [`CASE-STUDY-2026-12.md`](CASE-STUDY-2026-12.md#22-case-b-1-theorem-1-decide-kernel-8-gib-cap-swap0)).
+Conversely, `-M` does **not** cover the full cgroup's RAM plus swap/ZRAM or page
+cache, and it is **not** guaranteed to trigger before a kernel cgroup OOM kill or
+a thrash-monitor abort. Always keep an OS cgroup hard limit and a wall-clock
+timeout alongside `-M`.
 
 ## 2. Locate the heaviest declaration (`#10`)
 
@@ -74,8 +81,9 @@ After rewriting, verify:
 2. No forbidden constructs (`sorry`, `sorryAx`, `native_decide`, `bv_decide`,
    `ofReduce`, `reduceNat`, `reduceBool`, `Lean.trustCompiler`, custom `axiom`,
    `unsafe`, `implemented_by`, `extern`) appear in source.
-3. `#print axioms` matches `goldbach-ci` policy (`propext` is permitted by
-   default; use `--strict` to forbid extra axioms relative to baseline).
+3. `#print axioms` matches `goldbach-ci` policy (`propext`, `Classical.choice`,
+   and `Quot.sound` are permitted by default; use `--policy propext-only` or
+   `--strict` to restrict).
 
 ```sh
 python -m leanmem_pkg.audit --source MyProof.lean --log out/selfcheck/MyProof.log --policy goldbach-ci

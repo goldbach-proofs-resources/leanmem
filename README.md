@@ -63,7 +63,7 @@ lean -j1 templates/ContinuationTemplate.lean
 | Command | Purpose | Issue |
 | --- | --- | --- |
 | `python leanmem.py --out out/exp [--timeout S] [--max-memory MiB]` | Generate and measure `Whole` vs `Split` with isolated per-run artifacts and evidence-based failure classification | `#1`, `#3`, `#4` |
-| `python -m leanmem_pkg.audit --source F.lean [--log F.log]` | Source-guard, target/context, and `#print axioms` audit aligned with `goldbach-ci` (`propext` allowed by default) | `#2` |
+| `python -m leanmem_pkg.audit --source F.lean [--log F.log]` | Source-guard, target/context, and `#print axioms` audit aligned with `goldbach-ci` (`propext`, `Classical.choice`, and `Quot.sound` allowed by default; use `--policy propext-only` to restrict) | `#2` |
 | `python -m leanmem_pkg.bench summarize <report.json>` / `run <manifest>` | Paired peak/time deltas, dispersion, and manifest runner (`benchmarks/manifests/{small,medium,heavy}.json`) | `#6` |
 | `python -m leanmem_pkg.import_baseline --empty ... --defs ... --proof ... --out ...` | Empty-import baseline and rough-estimate diffs (skips unavailable Mathlib) | `#7` |
 | `python -m leanmem_pkg.peak_calib check` / `commands` | Cross-platform peak RSS / working-set calibration self-check | `#9` |
