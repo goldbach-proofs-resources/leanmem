@@ -1,0 +1,59 @@
+name: Lean witness checks
+on:
+  pull_request:
+    paths:
+      - '**.lean'
+      - 'lean-toolchain'
+      - 'leanmem*.py'
+      - 'leanmem_pkg/**'
+      - 'tests/**'
+      - '.github/workflows/witness.yml'
+  push:
+    branches: [main]
+    paths:
+      - '**.lean'
+      - 'lean-toolchain'
+      - 'leanmem*.py'
+      - 'leanmem_pkg/**'
+      - 'tests/**'
+      - '.github/workflows/witness.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  witness:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Install Lean 4.36.0
+        run: |
+          set -eo pipefail
+          test "$(cat lean-toolchain)" = "leanprover/lean4:v4.36.0"
+          curl -sSf https://raw.githubusercontent.com/leanprover/elan/36ddaff586712bd1b667caf5ee2a55137eb5a89a/elan-init.sh | sh -s -- -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+          "$HOME/.elan/bin/lean" --version
+      - name: Run Python tests
+        run: python3 -B -m unittest discover -s tests
+      - name: Check both verifiers and finite interval examples
+        run: |
+          export LEAN_PATH="$RUNNER_TEMP/proofs"
+          mkdir -p "$LEAN_PATH"
+          for src in Range RangeSpec Witness CompactWitness; do
+            lean -j1 -o "$LEAN_PATH/$src.olean" "$src.lean"
+          done
+          lean -j1 -R tests -o "$LEAN_PATH/CompactWitnessChecks.olean" tests/CompactWitnessChecks.lean
+          python3 -B -m leanmem_pkg.witness generate --compact --start 7 --count 17 --chunk 4 --out-lean "$LEAN_PATH/Inline.lean"
+          python3 -B -m leanmem_pkg.witness generate --compact --import-only --count 16 --out-lean "$LEAN_PATH/Imported.lean"
+          cd "$LEAN_PATH"
+          for src in Inline Imported; do
+            lean -j1 -o "$src.olean" "$src.lean" > "$src.log"
+            cat "$src.log"
+            grep -Fx "'LeanMem.result' depends on axioms: [propext, Quot.sound]" "$src.log"
+          done
+          for mod in CompactWitness CompactWitnessChecks Inline Imported; do
+            leanchecker -v "$mod"
+          done

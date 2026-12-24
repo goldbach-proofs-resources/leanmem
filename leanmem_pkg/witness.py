@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+from math import isqrt
 from pathlib import Path
 import re
 import shutil
@@ -113,18 +114,37 @@ def generate_witness_lean(
     *,
     chunk: int | None = None,
     standalone: bool = True,
+    compact: bool = False,
 ) -> str:
     """Emit a Lean 4.36.0 file verifying `pairs` and proving `check exampleAt start count = true`."""
     if start < 0 or count < 0:
         raise ValueError("expected start >= 0 and count >= 0")
+    if len(pairs) != count:
+        raise ValueError("the witness list must have exactly count entries")
+    if chunk is not None and chunk < 1:
+        raise ValueError("chunk must be >= 1")
     root = _repo_root()
     if standalone:
         range_src = (root / "Range.lean").read_text(encoding="utf-8")
         spec_src = _strip_for_inline((root / "RangeSpec.lean").read_text(encoding="utf-8"))
         wit_src = _strip_for_inline((root / "Witness.lean").read_text(encoding="utf-8"))
         header = [range_src.rstrip(), "", spec_src, "", wit_src, ""]
+        if compact:
+            header.extend([_strip_for_inline((root / "CompactWitness.lean").read_text(encoding="utf-8")), ""])
     else:
         header = ["import Init", "import Range", "import RangeSpec", "import Witness", ""]
+        if compact:
+            header.extend(["import CompactWitness", ""])
+
+    def verifier(lo: int, size: int, *, sound: bool = False) -> str:
+        name = "verifyCompactInterval" if compact else "verifyInterval"
+        if sound:
+            name += "_sound"
+        if compact:
+            # Largest even sum in this piece. Lean verifies the strict square
+            # bound for both candidates, independently of this Python estimate.
+            name += f" {isqrt(2 * (lo + size) + 2)}"
+        return f"{name} {lo} {size}"
 
     lines = header + ["namespace LeanMem", "set_option Elab.async false", ""]
     target = f"theorem result : check exampleAt {start} {count} = true := by"
@@ -133,14 +153,12 @@ def generate_witness_lean(
         wlist = format_witness_list(pairs)
         lines += [
             f"private def witnesses : List (Nat × Nat) := {wlist}",
-            f"private theorem witnesses_ok : verifyInterval {start} {count} witnesses = true := by",
+            f"private theorem witnesses_ok : {verifier(start, count)} witnesses = true := by",
             "  decide +kernel",
             f"theorem result : check exampleAt {start} {count} = true :=",
-            f"  verifyInterval_sound {start} {count} witnesses witnesses_ok",
+            f"  {verifier(start, count, sound=True)} witnesses witnesses_ok",
         ]
     else:
-        if chunk < 1:
-            raise ValueError("chunk must be >= 1")
         level = []
         for offset in range(0, count, chunk):
             lo = start + offset
@@ -151,10 +169,10 @@ def generate_witness_lean(
             pname = f"wpart_{lo}_{n}"
             lines += [
                 f"private def {wname} : List (Nat × Nat) := {format_witness_list(sub_pairs)}",
-                f"private theorem {okname} : verifyInterval {lo} {n} {wname} = true := by",
+                f"private theorem {okname} : {verifier(lo, n)} {wname} = true := by",
                 "  decide +kernel",
                 f"private theorem {pname} : check exampleAt {lo} {n} = true :=",
-                f"  verifyInterval_sound {lo} {n} {wname} {okname}",
+                f"  {verifier(lo, n, sound=True)} {wname} {okname}",
             ]
             level.append((lo, n, pname))
         while len(level) > 1:
@@ -184,6 +202,7 @@ def compare_with_search(
     out_dir: Path,
     lean: str | None = None,
     chunk: int | None = None,
+    compact: bool = False,
     timeout: float | None = None,
     policy: str = "goldbach-ci",
     measure_fn: Callable[[str, Path, Path], dict[str, Any]] | None = None,
@@ -200,7 +219,7 @@ def compare_with_search(
 
     out_dir.mkdir(parents=True, exist_ok=True)
     cert = generate_witnesses(start, count)
-    wit_src = generate_witness_lean(start, count, cert["pairs"], chunk=chunk, standalone=True)
+    wit_src = generate_witness_lean(start, count, cert["pairs"], chunk=chunk, compact=compact)
     search_src = lm.generate(start, count, chunk if (chunk and chunk < count) else count)
 
     cert_json_path = out_dir / "witnesses.json"
@@ -254,6 +273,7 @@ def compare_with_search(
             "source_bytes": len(search_src.encode("utf-8")),
         },
         "witness": {
+            "verifier": "verifyCompactInterval" if compact else "verifyInterval",
             "ok": bool(witness_res.get("ok")),
             "status": witness_res.get("status"),
             "peak_mib": witness_res.get("peak_mib"),
@@ -288,6 +308,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     p_cmp.add_argument("--out", type=Path, required=True)
     p_cmp.add_argument("--lean", default=None)
     p_cmp.add_argument("--timeout", type=float, default=None)
+    for subparser in (p_gen, p_cmp):
+        subparser.add_argument("--compact", action="store_true",
+                               help="Check trial divisors up to a Lean-verified square bound")
 
     args = parser.parse_args(argv)
     if args.subcmd == "generate":
@@ -301,6 +324,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 cert["pairs"],
                 chunk=args.chunk,
                 standalone=not args.import_only,
+                compact=args.compact,
             )
             args.out_lean.parent.mkdir(parents=True, exist_ok=True)
             args.out_lean.write_text(src, encoding="utf-8", newline="\n")
@@ -313,6 +337,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         out_dir=args.out,
         lean=args.lean,
         chunk=args.chunk,
+        compact=args.compact,
         timeout=args.timeout,
     )
     print(json.dumps(report, indent=2))
