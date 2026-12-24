@@ -1,0 +1,27 @@
+name: Paired witness measurements
+on:
+  push:
+    branches: [experiment/compact-witness-lean]
+permissions:
+  contents: read
+jobs:
+  pair:
+    strategy:
+      fail-fast: false
+      matrix:
+        spec: ["0 64 8", "0 192 16", "256 32 0"]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Install Lean 4.36.0
+        run: |
+          set -eo pipefail
+          test "$(cat lean-toolchain)" = "leanprover/lean4:v4.36.0"
+          curl -sSf https://raw.githubusercontent.com/leanprover/elan/36ddaff586712bd1b667caf5ee2a55137eb5a89a/elan-init.sh | sh -s -- -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+          "$HOME/.elan/bin/lean" --version
+      - name: Measure and independently replay identical witness cases
+        run: python3 -B -u .github/measure.py ${{ matrix.spec }}
