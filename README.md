@@ -18,6 +18,31 @@ It compares one `decide +kernel` check against a tree of independently checked
 subranges with the same final statement. The Lean proof of `check_add` in
 [`Range.lean`](Range.lean) justifies combining adjacent ranges.
 
+## Compact witness verification
+
+Pass `--compact` to `generate` or `compare` to use the optional
+[bounded verifier](CompactWitness.lean). The default still uses
+[the original verifier](Witness.lean).
+
+```sh
+python -m leanmem_pkg.witness generate --compact --start 0 --count 192 --chunk 16 --out-lean Case.lean
+lean -j1 -o Case.olean Case.lean
+LEAN_PATH=. leanchecker -v Case
+```
+
+Python supplies the same witness pairs and suggests an integer divisor bound
+for each chunk. For each candidate `n`, Lean checks `n < (k+1)²` and tests
+divisors from 2 through `min k (n-1)`. If a larger proper divisor existed, its
+complement would be a divisor in the tested range. The soundness proof maps
+successful checks to the original `primeTrial` and `verifyInterval_sound`.
+The final theorem remains `check exampleAt start count = true` on the same
+finite interval. No assumptions about Python's correctness are needed.
+
+Standalone generation includes the extra proof, so small cases can use more
+memory. For `--import-only`, compile `CompactWitness.lean` after `Witness.lean`
+on the same `LEAN_PATH`. The generator rejects missing or excess pairs before
+chunking. See the [boundary and rejection checks](tests/CompactWitnessChecks.lean).
+
 ## Optional synthetic benchmark
 
 Use Python 3.9+ and Lean 4.36.0 on PATH. Run from the repository root.
