@@ -48,6 +48,8 @@ jobs:
           lean -j1 -R tests -o "$LEAN_PATH/CompactWitnessChecks.olean" tests/CompactWitnessChecks.lean
           python3 -B -m leanmem_pkg.witness generate --compact --start 7 --count 17 --chunk 4 --out-lean "$LEAN_PATH/Inline.lean"
           python3 -B -m leanmem_pkg.witness generate --compact --import-only --count 16 --out-lean "$LEAN_PATH/Imported.lean"
+          # The generated modules live outside the checkout. Keep elan on the checked pin.
+          cp lean-toolchain "$LEAN_PATH/"
           cd "$LEAN_PATH"
           for src in Inline Imported; do
             lean -j1 -o "$src.olean" "$src.lean" > "$src.log"
