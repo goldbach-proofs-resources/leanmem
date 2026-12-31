@@ -84,6 +84,36 @@ class TestMetricsReport(unittest.TestCase):
         self.assertEqual(report["totals"]["in_progress_attempts"], 0)
         self.assertEqual(report["by_category"]["ok"], 1)
 
+    def test_terminal_snapshot_wins_tied_or_missing_times_in_either_order(self) -> None:
+        for clock in ({"created_at": "2026-01-15T10:00:00Z"}, {}):
+            base = {"job_id": "same-job", **clock}
+            live = {**base, "status": "running", "phase": "compiling", "worker_id": "w1"}
+            for status in ("accepted", "rejected", "error", "cancelled"):
+                done = {**base, "status": status}
+                for rows in ([live, done], [done, live]):
+                    with self.subTest(clock=clock, status=status, first=rows[0]["status"]):
+                        report = metrics_report.summarize_metrics(rows, denominator="completed")
+                        self.assertEqual(report["by_status"], {status: 1})
+                        self.assertEqual(report["deduplication"]["duplicates_dropped"], 1)
+                        self.assertEqual(report["denominator"]["count"], int(status != "cancelled"))
+                        self.assertEqual(report["totals"]["failed_attempts"], int(status in ("rejected", "error")))
+
+    def test_dedup_prefers_newer_time_then_retry_then_terminal_then_detail(self) -> None:
+        base = {"job_id": "retry", "started_at": "2026-01-15T10:00:00Z"}
+        old = {**base, "status": "error", "attempt": 1, "error_code": "compile_error"}
+        retry = {**base, "status": "running", "attempt": 2}
+        done = {**base, "status": "accepted", "attempt": 2}
+        for preferred, other in (
+            ({**base, "status": "queued", "started_at": "2026-01-15T10:01:00Z"}, old),
+            (retry, old),
+            (done, retry),
+            ({**done, "metrics": {"compile_peak_ram_mb": 1}}, done),
+            ({"id": "retry", "outcome": "accepted", "started_at": base["started_at"]}, retry),
+        ):
+            for rows in ([preferred, other], [other, preferred]):
+                with self.subTest(rows=rows):
+                    self.assertEqual(metrics_report.deduplicate_by_job_id(rows), ([preferred], 1, 0))
+
     def test_separates_failure_categories_and_unverified_oom(self) -> None:
         files = sorted(FIX_DIR.glob("*.json"))
         raw = metrics_report.load_records_from_files(files)

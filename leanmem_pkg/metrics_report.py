@@ -96,6 +96,8 @@ CATEGORIES = (
 )
 
 VALID_DENOMINATORS = ("all_attempts", "completed", "rejected_subset")
+# goldbach-ci shared/protocol.py: TERMINAL_JOB_STATUSES (job status, not phase).
+_CI_TERMINAL_STATUSES = frozenset({"accepted", "rejected", "error", "cancelled"})
 _OK_STATUSES = frozenset({"ok", "accepted", "passed", "succeeded", "success", "verified"})
 _REPLAY_PHASES = frozenset({"replay", "replaying", "formal_replay", "shadow_replay", "leck", "shadow_leck"})
 _COMPILE_PHASES = frozenset({"compile", "compiling", "dep", "compiling_deps"})
@@ -160,40 +162,56 @@ def load_records_from_files(paths: Sequence[Path]) -> list[dict[str, Any]]:
     return rows
 
 
-def deduplicate_by_job_id(records: Sequence[Mapping[str, Any]]) -> tuple[list[dict[str, Any]], int, int]:
-    """Deduplicate records across paginated responses using `job_id` (or `id`).
+def _job_snapshot(rows: list[Mapping[str, Any]]) -> Mapping[str, Any]:
+    """Choose a snapshot for one job, keeping the last row on an exact tie."""
+    if len(rows) == 1:
+        return rows[0]
 
-    When duplicates share a `job_id`, keeps the record with the later timestamp
-    (breaking ties by higher number of non-null fields).
-    Returns `(deduped, duplicates_dropped, missing_job_id_count)`.
-    """
-    by_id: dict[str, dict[str, Any]] = {}
-    no_id: list[dict[str, Any]] = []
-    dropped = 0
-
-    def _score(rec: Mapping[str, Any]) -> tuple[float, int]:
+    def _time(rec: Mapping[str, Any]) -> float:
         ts = parse_iso_utc(
             rec.get("finished_at") or rec.get("started_at") or rec.get("created_at") or rec.get("timestamp")
         )
-        ts_val = ts.timestamp() if ts is not None else float("-inf")
-        non_null = sum(1 for v in rec.values() if v is not None)
-        return (ts_val, non_null)
+        return ts.timestamp() if ts is not None else float("-inf")
+
+    times = [_time(row) for row in rows]
+    newest = max(times)
+    tied = [row for row, stamp in zip(rows, times) if stamp == newest]
+
+    # Re-leasing a job increments attempt but preserves its first started_at.
+    # Exclude only *known* earlier attempts. Older exports may omit attempt.
+    def _attempt(row: Mapping[str, Any]) -> int:
+        n = row.get("attempt")
+        return n if type(n) is int and n >= 0 else -1
+
+    latest_attempt = max(map(_attempt, tied))
+    candidates = (row for row in reversed(tied) if _attempt(row) in (-1, latest_attempt))
+
+    def _score(row: Mapping[str, Any]) -> tuple[bool, int]:
+        status = str(row.get("status") or row.get("outcome") or "").strip().lower()
+        return status in _CI_TERMINAL_STATUSES, sum(v is not None for v in row.values())
+
+    return max(candidates, key=_score)
+
+
+def deduplicate_by_job_id(records: Sequence[Mapping[str, Any]]) -> tuple[list[dict[str, Any]], int, int]:
+    """Deduplicate records across paginated responses using `job_id` (or `id`).
+
+    Keep the latest timestamp per job. For equal or absent timestamps prefer
+    the latest known attempt, then a terminal CI status, then more non-null fields.
+    Returns `(deduped, duplicates_dropped, missing_job_id_count)`.
+    """
+    by_id: dict[str, list[Mapping[str, Any]]] = {}
+    no_id: list[dict[str, Any]] = []
 
     for rec in records:
-        rec_d = dict(rec)
-        jid = rec_d.get("job_id") or rec_d.get("id")
+        jid = rec.get("job_id") or rec.get("id")
         if jid is None or str(jid).strip() == "":
-            no_id.append(rec_d)
+            no_id.append(dict(rec))
             continue
-        key = str(jid)
-        if key not in by_id:
-            by_id[key] = rec_d
-        else:
-            dropped += 1
-            if _score(rec_d) >= _score(by_id[key]):
-                by_id[key] = rec_d
+        by_id.setdefault(str(jid), []).append(rec)
 
-    return list(by_id.values()) + no_id, dropped, len(no_id)
+    deduped = [dict(_job_snapshot(rows)) for rows in by_id.values()]
+    return deduped + no_id, len(records) - len(deduped) - len(no_id), len(no_id)
 
 
 def _has_cgroup_oom_evidence(rec: Mapping[str, Any]) -> bool:
