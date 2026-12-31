@@ -82,6 +82,7 @@ KNOWN_FIELDS = frozenset(
 
 CATEGORIES = (
     "ok",
+    "in_progress",
     "kernel_oom",
     "zram_thrash_abort",
     "lean_mem_exception",
@@ -257,6 +258,10 @@ def classify_record(rec: Mapping[str, Any]) -> tuple[str, bool, list[str]]:
 
     if rec.get("cancelled") is True or status == "cancelled" or reason == "cancelled" or error_code == "cancelled":
         return ("cancelled", False, notes)
+
+    # A live snapshot's phase describes current work, not its eventual outcome.
+    if status in ("queued", "running", "pending"):
+        return ("in_progress", False, notes)
 
     if rec.get("thrash_abort") is True or reason in ("thrash_abort", "zram_thrash_abort"):
         return ("zram_thrash_abort", False, notes)
@@ -434,11 +439,11 @@ def _normalize_record(rec: Mapping[str, Any]) -> dict[str, Any]:
         "tier": tier,
         "host": host,
         "status": status,
-        "failure_phase": failure_phase,
+        "failure_phase": None if category == "in_progress" else failure_phase,
         "timestamp": ts_dt.strftime("%Y-%m-%dT%H:%M:%SZ") if ts_dt is not None else None,
         "_ts_sort": ts_dt.timestamp() if ts_dt is not None else float("inf"),
         "category": category,
-        "is_failure": category not in ("ok", "cancelled"),
+        "is_failure": category not in ("ok", "cancelled", "in_progress"),
         "confirmed_single_oom": confirmed_single if isinstance(confirmed_single, bool) else None,
         "needs_verification": needs_verif,
         "notes": notes,
@@ -542,7 +547,7 @@ def summarize_metrics(
         else:
             _inc(by_input_digest, rec["input_digest"])
         _inc(by_status, rec["status"])
-        if rec["confirmed_single_oom"] is True:
+        if rec["confirmed_single_oom"] is True and cat != "in_progress":
             confirmed_single_oom_count += 1
         if rec["is_failure"]:
             phase_key = rec["failure_phase"] if rec["failure_phase"] is not None else "<missing>"
@@ -596,7 +601,7 @@ def summarize_metrics(
     attempts = len(filtered)
     denom_count = attempts
     if denominator == "completed":
-        denom_count = sum(1 for r in filtered if r["category"] != "cancelled")
+        denom_count = attempts - by_category["cancelled"] - by_category["in_progress"]
     warnings: list[str] = []
     if denominator == "rejected_subset":
         warnings.append(
@@ -649,6 +654,7 @@ def summarize_metrics(
             "missing_input_digest_attempts": missing_input_digest_count,
             "failed_attempts": failed_attempts,
             "cancelled_attempts": by_category["cancelled"],
+            "in_progress_attempts": by_category["in_progress"],
             "confirmed_single_oom_attempts": confirmed_single_oom_count,
             "failed_unique_task_ids": len(failed_task_ids),
             "first_failures": first_failures_by_task,
