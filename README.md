@@ -73,3 +73,8 @@ lean -j1 templates/ContinuationTemplate.lean
 | `python -m leanmem_pkg.selfcheck <file.lean>` | Author local self-check (`-j1`, optional `-M`, timeout, exit reason); see [`docs/AUTHOR-GUIDE.md`](docs/AUTHOR-GUIDE.md) | `#14` |
 | `python -m leanmem_pkg.witness generate\|compare ...` | Untrusted external witness generator paired with [`Witness.lean`](Witness.lean) | `#15` |
 | `python -m leanmem_pkg.budget_sim [--scenario all] [--trace ...]` | Cross-tier shared parent-cgroup budget and fairness regression simulator | `#17` |
+
+In live snapshots, `metrics_report` counts queued, running and pending jobs as
+`in_progress`. They contribute to `all_attempts` and the status breakdown.
+The `completed` denominator and failure counts exclude both in-progress and
+cancelled jobs.

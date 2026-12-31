@@ -34,6 +34,86 @@ class TestMetricsReport(unittest.TestCase):
         self.assertEqual(rep["by_category"]["ok"], 1)
         self.assertEqual(rep["backoff"]["compile_backoff_steps_sum"], 4)
 
+    def test_in_progress_jobs_are_neither_failures_nor_completed(self) -> None:
+        shared = {"task_id": "T1", "input_digest": "sha-synthetic"}
+        rows = [
+            {**shared, "job_id": "q", "status": "queued", "phase": "queued"},
+            {**shared, "job_id": "c", "status": "running", "phase": "compiling"},
+            {**shared, "job_id": "r", "status": "running", "phase": "replaying"},
+            {**shared, "job_id": "x", "status": "cancelled"},
+            {**shared, "job_id": "a", "status": "accepted", "phase": "completed"},
+            {**shared, "job_id": "f", "status": "rejected", "failure_phase": "replaying"},
+        ]
+        report = metrics_report.summarize_metrics(rows, denominator="completed", include_records=True)
+        self.assertEqual(report["denominator"]["count"], 2)
+        self.assertEqual(report["totals"]["attempts"], 6)
+        self.assertEqual(report["totals"]["failed_attempts"], 1)
+        self.assertEqual(report["totals"]["repeat_failures_by_input"], 0)
+        self.assertEqual(report["by_failure_phase"], {"replaying": 1})
+        self.assertEqual(report["by_category"]["in_progress"], 3)
+        self.assertEqual(report["by_category"]["cancelled"], 1)
+        self.assertEqual(report["by_category"]["compile_error"], 0)
+        self.assertEqual(report["by_category"]["replay_failed"], 1)
+        self.assertEqual(report["totals"]["needs_verification"], 0)
+        for rec in report["records"]:
+            if rec["job_id"] in ("q", "c", "r"):
+                self.assertFalse(rec["is_failure"])
+                self.assertIsNone(rec["failure_phase"])
+
+        active = metrics_report.summarize_metrics(rows[:3])
+        self.assertEqual(active["denominator"]["count"], 3)
+        self.assertEqual(active["totals"]["failed_unique_task_ids"], 0)
+        self.assertEqual(active["by_failure_phase"], {})
+
+    def test_live_snapshot_can_be_superseded_by_a_finished_job(self) -> None:
+        live = {
+            "job_id": "retry",
+            "status": "pending",
+            "created_at": "2026-01-15T10:00:00Z",
+            "metrics": {"confirmed_single_oom": True, "memory_events_delta": {"oom_kill": 1}},
+        }
+        report = metrics_report.summarize_metrics([live], denominator="completed")
+        self.assertEqual(report["denominator"]["count"], 0)
+        self.assertEqual(report["totals"]["in_progress_attempts"], 1)
+        self.assertEqual(report["totals"]["confirmed_single_oom_attempts"], 0)
+        self.assertEqual(report["by_category"]["kernel_oom"], 0)
+
+        finished = {"job_id": "retry", "status": "accepted", "finished_at": "2026-01-15T10:01:00Z"}
+        report = metrics_report.summarize_metrics([finished, live], denominator="completed")
+        self.assertEqual(report["denominator"]["count"], 1)
+        self.assertEqual(report["totals"]["in_progress_attempts"], 0)
+        self.assertEqual(report["by_category"]["ok"], 1)
+
+    def test_terminal_snapshot_wins_tied_or_missing_times_in_either_order(self) -> None:
+        for clock in ({"created_at": "2026-01-15T10:00:00Z"}, {}):
+            base = {"job_id": "same-job", **clock}
+            live = {**base, "status": "running", "phase": "compiling", "worker_id": "w1"}
+            for status in ("accepted", "rejected", "error", "cancelled"):
+                done = {**base, "status": status}
+                for rows in ([live, done], [done, live]):
+                    with self.subTest(clock=clock, status=status, first=rows[0]["status"]):
+                        report = metrics_report.summarize_metrics(rows, denominator="completed")
+                        self.assertEqual(report["by_status"], {status: 1})
+                        self.assertEqual(report["deduplication"]["duplicates_dropped"], 1)
+                        self.assertEqual(report["denominator"]["count"], int(status != "cancelled"))
+                        self.assertEqual(report["totals"]["failed_attempts"], int(status in ("rejected", "error")))
+
+    def test_dedup_prefers_newer_time_then_retry_then_terminal_then_detail(self) -> None:
+        base = {"job_id": "retry", "started_at": "2026-01-15T10:00:00Z"}
+        old = {**base, "status": "error", "attempt": 1, "error_code": "compile_error"}
+        retry = {**base, "status": "running", "attempt": 2}
+        done = {**base, "status": "accepted", "attempt": 2}
+        for preferred, other in (
+            ({**base, "status": "queued", "started_at": "2026-01-15T10:01:00Z"}, old),
+            (retry, old),
+            (done, retry),
+            ({**done, "metrics": {"compile_peak_ram_mb": 1}}, done),
+            ({"id": "retry", "outcome": "accepted", "started_at": base["started_at"]}, retry),
+        ):
+            for rows in ([preferred, other], [other, preferred]):
+                with self.subTest(rows=rows):
+                    self.assertEqual(metrics_report.deduplicate_by_job_id(rows), ([preferred], 1, 0))
+
     def test_separates_failure_categories_and_unverified_oom(self) -> None:
         files = sorted(FIX_DIR.glob("*.json"))
         raw = metrics_report.load_records_from_files(files)
